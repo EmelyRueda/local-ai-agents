@@ -1,0 +1,36 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Local service data
+n8n_data/
+postgres_data/
+ollama_data/
+
+# Database backups
+*.dump
+*.backup
+
+# Logs and temporary files
+*.log
+*.tmp
+logs/
+tmp/
+
+# Python artifacts
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Development environments
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db

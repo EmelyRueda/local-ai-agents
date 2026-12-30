@@ -1,0 +1,341 @@
+{
+  "name": "parte2b_reporte_diario",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -64,
+        208
+      ],
+      "id": "4253e2ba-46f1-4c6a-be7f-12454cf4768d",
+      "name": "Todos los días 7 AM"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT nombre, stock, stock_minimo,\n       (stock_minimo * 2 - stock) AS sugerido_pedir\nFROM productos\nWHERE stock <= stock_minimo\nORDER BY nombre;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        112,
+        208
+      ],
+      "id": "b1324b9e-daae-46cc-8049-c8599991a354",
+      "name": "Consultar stock bajo",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "04873c28-bccc-4d15-9e5b-d80a52640738",
+              "leftValue": "={{ $json.nombre }}",
+              "operator": {
+                "type": "string",
+                "operation": "exists"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        304,
+        208
+      ],
+      "id": "2153edba-e929-41cd-aef1-4d7aac429b55",
+      "name": "¿Hay faltantes?"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "faltantes",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        560,
+        192
+      ],
+      "id": "6a3a2706-f2f3-435a-aa66-03349f05f3e6",
+      "name": "Agrupar faltantes"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Redacta en español una frase de saludo para proveedor, con tono amable. NO hagas operaciones ni cambies cantidades. Información: ' + JSON.stringify($json.faltantes) + '\\n/no_think' }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        752,
+        192
+      ],
+      "id": "1e22e519-4f19-42a5-a888-9f613addd673",
+      "name": "Redactar pedido",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": "qwen3:1.7b",
+        "options": {
+          "think": false,
+          "temperature": 0.1,
+          "numCtx": 4096,
+          "numPredict": 600
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        752,
+        416
+      ],
+      "id": "250eb312-890e-46e5-8214-d22ec8d800ab",
+      "name": "Ollama para reporte"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ad0dc748-7c0d-4fcf-b18f-a51f9ab305d8",
+              "name": "pedido",
+              "type": "string",
+              "value": "={{ 'PEDIDO AL PROVEEDOR - ' + $now.setZone('America/Bogota').toFormat('yyyy-MM-dd') + '\\n' + $('Agrupar faltantes').first().json.faltantes.map(f => '- ' + f.nombre + ': ' + f.sugerido_pedir + ' unidades (disponibles ' + f.stock + ', mínimo ' + f.stock_minimo + ')').join('\\n') + '\\nGracias por preparar estos productos.\\n' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1088,
+        192
+      ],
+      "id": "1c1fa19b-87ef-4206-bb55-ffe5078f8e4d",
+      "name": "Preparar texto pedido"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "pedido",
+        "options": {
+          "fileName": "pedido.txt"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        1280,
+        192
+      ],
+      "id": "6e0687ff-4e14-4e99-bc08-687ecafc476f",
+      "name": "Convertir pedido a archivo"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=/data/shared/pedido_proveedor_{{ $now.setZone('America/Bogota').toFormat('yyyy-MM-dd') }}.txt",
+        "options": {
+          "append": false
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1456,
+        192
+      ],
+      "id": "5e3fdf78-a30a-4d9f-8e00-9fdd129b8366",
+      "name": "Guardar pedido diario"
+    },
+    {
+      "parameters": {
+        "content": "Programación y consulta de inventario\n\nEjecuta automáticamente el flujo todos los días a las 7:00 a. m. y consulta en PostgreSQL los productos que necesitan reposición.",
+        "height": 112,
+        "width": 304
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -96,
+        80
+      ],
+      "typeVersion": 1,
+      "id": "07275c2a-c0c1-47e5-a980-aa1261a7f92b",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "Validación y agrupación de faltantes\n\nVerifica si existen productos con existencias bajas y agrupa los resultados con las cantidades sugeridas para realizar el pedido.",
+        "height": 112,
+        "width": 352
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        304,
+        64
+      ],
+      "typeVersion": 1,
+      "id": "b13fc3b2-9ef5-4cd1-9cf7-0cab2515629b",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "Elaboración del pedido con IA\n\nUtiliza Ollama para redactar el pedido al proveedor a partir de los productos y cantidades calculados previamente en PostgreSQL.",
+        "height": 144
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        736,
+        32
+      ],
+      "typeVersion": 1,
+      "id": "e59eb6b3-7e0e-4a6f-b0de-0e6d495c9148",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "Generación y almacenamiento del archivo\n\nPrepara el reporte, lo convierte en un archivo de texto y lo guarda en la carpeta compartida para consultar el pedido diario al proveedor.",
+        "height": 96,
+        "width": 496
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1072,
+        64
+      ],
+      "typeVersion": 1,
+      "id": "e3ea2dd4-ae3d-413f-9e66-1bc523f1fa80",
+      "name": "Sticky Note3"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Todos los días 7 AM": {
+      "main": [
+        [
+          {
+            "node": "Consultar stock bajo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar stock bajo": {
+      "main": [
+        [
+          {
+            "node": "¿Hay faltantes?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay faltantes?": {
+      "main": [
+        [
+          {
+            "node": "Agrupar faltantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agrupar faltantes": {
+      "main": [
+        [
+          {
+            "node": "Redactar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redactar pedido": {
+      "main": [
+        [
+          {
+            "node": "Preparar texto pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar texto pedido": {
+      "main": [
+        [
+          {
+            "node": "Convertir pedido a archivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir pedido a archivo": {
+      "main": [
+        [
+          {
+            "node": "Guardar pedido diario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama para reporte": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Redactar pedido",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "America/Bogota",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}

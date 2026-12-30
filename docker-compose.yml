@@ -1,0 +1,144 @@
+# =========================================================
+# Local AI Agents
+# Reproducible local AI infrastructure
+# =========================================================
+
+name: local-ai-agents
+
+services:
+
+  # PostgreSQL: business data and n8n internal storage.
+  postgres:
+    image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
+      POSTGRES_DB: ${POSTGRES_DB:?Required}
+      TZ: ${TZ:-America/Bogota}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database:/docker-entrypoint-initdb.d:ro
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - ai_network
+
+  # Ollama: local language model inference.
+  ollama:
+    image: ollama/ollama@sha256:ccc42bcd3d5fcf7ab0d532b300382154e1a4da56fc666bdb313b78ebdd912754
+    restart: unless-stopped
+
+    volumes:
+      - ollama_data:/root/.ollama
+
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+    networks:
+      - ai_network
+
+  # Ensures the required model is available.
+  ollama-init:
+    image: ollama/ollama@sha256:ccc42bcd3d5fcf7ab0d532b300382154e1a4da56fc666bdb313b78ebdd912754
+    restart: "no"
+
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+
+    entrypoint: ["/bin/sh", "-c"]
+
+    command:
+      - 'ollama show "$${OLLAMA_MODEL}" || ollama pull "$${OLLAMA_MODEL}"'
+
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+    networks:
+      - ai_network
+
+  # Prepares file permissions for n8n.
+  shared-init:
+    image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: "no"
+    user: "0:0"
+
+    entrypoint: ["/bin/sh", "-c"]
+
+    command:
+      - "chown 1000:1000 /data/shared && chmod 750 /data/shared"
+
+    volumes:
+      - shared_data:/data/shared
+
+  # n8n: AI agent orchestration and automation.
+  n8n:
+    image: n8nio/n8n@sha256:e0df076a41076127d5f765e05acb8ba746bddff86442a92269c0f5a7219a7e4b
+    restart: unless-stopped
+
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${N8N_DB_NAME:?Required}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Required}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+
+      N8N_EDITOR_BASE_URL: http://localhost:${N8N_PORT:-5679}
+      WEBHOOK_URL: http://localhost:${N8N_PORT:-5679}/
+
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_RESTRICT_FILE_ACCESS_TO: /data/shared
+
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-America/Bogota}
+      TZ: ${TZ:-America/Bogota}
+
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5679}:5678"
+
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+      - shared_data:/data/shared
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+      shared-init:
+        condition: service_completed_successfully
+
+    networks:
+      - ai_network
+
+networks:
+  ai_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  ollama_data:
+  n8n_data:
+  shared_data:
